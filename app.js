@@ -463,9 +463,31 @@
     r.total = r.ajouts.length + r.modifs.length + r.retraits.length;
     return r;
   }
-  function calendrierARefaire() { var c = changementsCalendrier(); return c ? c.total > 0 : momentsCalendrier().length > 0; }
+  function calendrierARefaire() {
+    if (E.planning && E.planning.calendrierAbonnement) return false; var c = changementsCalendrier(); return c ? c.total > 0 : momentsCalendrier().length > 0; }
+
+  // Mode abonnement : l'iPhone se met à jour tout seul. Il reste seulement, une fois, à retirer de « Instagram »
+  // les posts et stories importés avant l'abonnement (ils feraient doublon).
+  function htmlCalendrierAbonnement() {
+    var j = aujourdhui();
+    var memo = (E.planning.calendrierAjoute && E.planning.calendrierAjoute.moments) || [];
+    var anciens = memo.filter(function (m) { return m.date >= j && m.genre !== 'evt'; })
+      .sort(function (x, y) { return (x.date + (x.heure || '')).localeCompare(y.date + (y.heure || '')); });
+    var fait = lireLocal('nettoyageFait') === '1';
+    var h = '<div class="bloc-calendrier"><div class="etiquette">Calendrier iPhone « Instagram – planning »</div>' +
+      '<p class="meta"><span class="surligne sl-prete">Abonnement actif</span> Ton iPhone se met à jour tout seul : titres, heures, liens, suppressions et événements validés. Tu n\'as plus rien à faire.</p>';
+    h += '<p><a class="lien-dossier" href="' + esc(lienAbonnement()) + '">S\'abonner aussi sur un autre appareil (iPad…)</a></p>';
+    if (anciens.length && !fait) {
+      h += '<details class="preparation" open><summary>Nettoyage, une seule fois : ' + anciens.length + ' anciens événements à supprimer de « Instagram »</summary>' +
+        '<p class="meta">Ils viennent des anciens imports et feraient doublon avec « Instagram – planning ». Dans l\'app Calendrier, supprime-les seulement dans <strong>« Instagram »</strong>, pas dans « Instagram – planning ». Le titre peut être un ancien titre.</p><ul>' +
+        anciens.map(function (m) { return '<li>' + esc(dateCourte(m.date)) + ', ' + esc(nomMoment(m)) + ' (« ' + esc(m.titre) + ' »)</li>'; }).join('') +
+        '</ul><button type="button" class="bouton" data-nettoyage-fait>C\'est fait, j\'ai tout supprimé</button></details>';
+    }
+    return h + '</div>';
+  }
 
   function htmlCalendrier() {
+    if (E.planning && E.planning.calendrierAbonnement) return htmlCalendrierAbonnement();
     var l = momentsCalendrier(), c = changementsCalendrier(), refaire = calendrierARefaire();
     var h = '<div class="bloc-calendrier' + (refaire ? ' a-refaire' : '') + '"><div class="etiquette">Calendrier iPhone « Instagram »</div>';
     if (!l.length && !refaire) return h + '<p class="meta">Aucun moment à heure fixe à venir.</p></div>';
@@ -851,6 +873,7 @@
     if (t.hasAttribute('data-decision')) { fermerDetail(); deciderEvenement(a('data-id'), a('data-decision')); return; }
     if (t.hasAttribute('data-supprimer')) { supprimer(a('data-supprimer'), a('data-id')); return; }
     if (t.hasAttribute('data-calendrier-fait')) { calendrierFait(); return; }
+    if (t.hasAttribute('data-nettoyage-fait')) { ecrireLocal('nettoyageFait', '1'); afficher(); return; }
     if (t.hasAttribute('data-cote')) { fermerDetail(); mettreDeCote(a('data-cote')); return; }
     if (t.hasAttribute('data-vers') || t.hasAttribute('data-enregistrer-deplacement')) {
       var zone = t.closest('.deplacer-choix');
