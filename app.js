@@ -106,7 +106,7 @@
           throw new Error(rep.erreur);
         }
         if (Object.keys(E.enCours).length) return; // un changement est en train de s'enregistrer
-        E.planning = rep.planning; E.dossiers = rep.dossiers || []; E.problemes = rep.problemes || []; E.luLe = new Date(); E.horsLigne = false;
+        E.planning = rep.planning; E.dossiers = rep.dossiers || []; E.problemes = rep.problemes || []; E.calendrier = rep.calendrier || null; E.luLe = new Date(); E.horsLigne = false;
         memoriser(); afficher();
       })
       .catch(function () { E.horsLigne = true; afficher(); });
@@ -430,31 +430,36 @@
   }
 
   /* ---------- Calendrier iCloud « Instagram » ---------- */
-  // Tout ce qui est à venir et à heure fixe : c'est ce que contient le fichier du calendrier.
+  // Ce que contient le fichier du calendrier : la liste calculée par le messager (avec un identifiant par version
+  // de chaque événement). En attendant la réponse du messager, on reconstruit une liste simple.
   function momentsCalendrier() {
     var j = aujourdhui();
+    if (E.calendrier) return E.calendrier.filter(function (m) { return (m.dateFin || m.date) >= j; });
     return publications().filter(function (p) { return p.heure && p.type !== 'story_spontanee' && p.date >= j; })
       .sort(function (x, y) { return (x.date + x.heure).localeCompare(y.date + y.heure); })
-      .map(function (p) { return { id: p.id, date: p.date, heure: p.heure, type: p.type, titre: p.titre }; });
+      .map(function (p) { return { id: p.id, uid: p.id, genre: 'pub', date: p.date, heure: p.heure, type: p.type, titre: p.titre }; });
   }
-  function nomMoment(m) { return (famille(m.type) === 'f-post' ? 'Post ' : 'Story ') + heure(m.heure); }
-  function quandMoment(m) { return dateCourte(m.date) + ', ' + nomMoment(m); }
+  function nomMoment(m) {
+    if (m.genre === 'evt' || m.type === 'evenement') return 'Événement';
+    return (famille(m.type) === 'f-post' ? 'Post ' : 'Story ') + heure(m.heure);
+  }
+  function quandMoment(m) { return dateCourte(m.date) + ', ' + (m.nom || nomMoment(m)); }
 
-  // Différences entre le planning et ce que Jodie a mis dans son iPhone (null : on ne sait pas encore)
+  // Différences entre le planning et ce que Jodie a mis dans son iPhone (null : on ne sait pas encore).
+  // Un événement dont l'identifiant a changé (jour, heure, nom, titre, lien…) doit être remplacé :
+  // l'ancien est à supprimer à la main, le nouveau arrive avec le bouton.
   function changementsCalendrier() {
     var memo = E.planning && E.planning.calendrierAjoute;
-    if (!memo) return null;
-    var j = aujourdhui(), actuels = momentsCalendrier(), avant = {}, la = {}, r = { ajouts: [], modifs: [], retraits: [] };
-    memo.moments.forEach(function (m) { avant[m.id] = m; });
+    if (!memo || !E.calendrier) return memo ? { ajouts: [], modifs: [], retraits: [], aSupprimer: [], total: 0, attente: true } : null;
+    var j = aujourdhui(), actuels = momentsCalendrier(), parUid = {}, parId = {}, la = {}, r = { ajouts: [], modifs: [], retraits: [] };
+    memo.moments.forEach(function (m) { parUid[m.uid || m.id] = m; parId[m.id] = m; });
     actuels.forEach(function (m) {
       la[m.id] = true;
-      var v = avant[m.id];
-      if (!v) r.ajouts.push(m);
-      else if (v.date !== m.date || v.heure !== m.heure || famille(v.type) !== famille(m.type)) r.modifs.push({ de: v, a: m });
+      if (parUid[m.uid]) return;
+      if (parId[m.id]) r.modifs.push({ de: parId[m.id], a: m }); else r.ajouts.push(m);
     });
     memo.moments.forEach(function (m) { if (m.date >= j && !la[m.id]) r.retraits.push(m); });
-    // L'iPhone ne déplace pas un événement qu'il a déjà : l'ancien est à supprimer, le nouveau sera ajouté
-    r.aSupprimer = r.retraits.concat(r.modifs.map(function (m) { return m.de; }).filter(function (m) { return m.date >= j; }));
+    r.aSupprimer = r.retraits.concat(r.modifs.map(function (x) { return x.de; }).filter(function (m) { return m.date >= j; }));
     r.total = r.ajouts.length + r.modifs.length + r.retraits.length;
     return r;
   }
@@ -467,10 +472,10 @@
     if (!c) h += '<p class="meta"><strong>À ajouter une première fois</strong>, pour que je sache ensuite te prévenir des changements.</p>';
     else if (!c.total) h += '<p class="meta"><span class="surligne sl-prete">À jour</span> depuis le ' + esc(dateLongue(E.planning.calendrierAjoute.le.slice(0, 10))) + '.</p>';
     else {
-      h += '<p class="meta"><strong>' + c.total + ' changement' + (c.total > 1 ? 's' : '') + ' à reporter dans ton iPhone</strong></p>';
+      h += '<p class="meta"><strong>' + c.total + ' changement' + (c.total > 1 ? 's' : '') + ' à reporter dans ton iPhone</strong> (jour, heure, titre, lien ou événement)</p>';
       if (c.aSupprimer.length) h += '<div class="meta">À supprimer toi-même dans l\'app Calendrier :</div><ul>' + c.aSupprimer.map(function (m) { return '<li>' + esc(quandMoment(m)) + ' (« ' + esc(m.titre) + ' »)</li>'; }).join('') + '</ul>';
       var autres = c.modifs.map(function (m) {
-        return 'Déplacé : ' + quandMoment(m.a) + ' (« ' + m.a.titre + ' »)';
+        return 'Remplacé : ' + quandMoment(m.a) + ' (« ' + m.a.titre + ' »)';
       }).concat(c.ajouts.map(function (m) { return 'Nouveau : ' + quandMoment(m) + ' (« ' + m.titre + ' »)'; }));
       if (autres.length) h += '<details class="preparation"><summary>Voir ce que le bouton va ajouter (' + autres.length + ')</summary><ul>' + autres.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul></details>';
     }
