@@ -492,7 +492,7 @@
 
   // Abonnement : l'iPhone relit lui-même le calendrier et le met à jour (ajouts, changements, suppressions)
   function lienAbonnement() {
-    return 'webcal://' + CONFIG.messager.replace(/^https?:\/\//, '') + '?cle=' + encodeURIComponent(E.cle) + '&ics=1&debut=2026-11-01&fin=2099-12-31';
+    return 'webcal://' + CONFIG.messager.replace(/^https?:\/\//, '') + '?cle=' + encodeURIComponent(E.cle) + '&ics=1&debut=2026-11-30&fin=2099-12-31';
   }
   function htmlAbonnement() {
     return '<details class="preparation abonnement"><summary>Essai : mise à jour automatique (abonnement)</summary>' +
