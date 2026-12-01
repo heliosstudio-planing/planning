@@ -464,10 +464,62 @@
     return r;
   }
   function calendrierARefaire() {
-    if (E.planning && E.planning.calendrierAbonnement) return false; var c = changementsCalendrier(); return c ? c.total > 0 : momentsCalendrier().length > 0; }
+    if (E.planning && E.planning.calendrierAbonnement) return rappelsARefaire(); var c = changementsCalendrier(); return c ? c.total > 0 : momentsCalendrier().length > 0; }
 
   // Mode abonnement : l'iPhone se met à jour tout seul. Il reste seulement, une fois, à retirer de « Instagram »
   // les posts et stories importés avant l'abonnement (ils feraient doublon).
+  /* Rappels 15 minutes avant, importés dans « Instagram » : un par créneau (jour + heure) */
+  function creneauxRappels() {
+    var j = aujourdhui(), vus = {};
+    publications().forEach(function (p) { if (p.heure && p.type !== 'story_spontanee' && p.date >= j) vus[p.date + ' ' + p.heure] = true; });
+    return Object.keys(vus).sort();
+  }
+  function changementsRappels() {
+    var memo = E.planning && E.planning.rappelsAjoutes;
+    var j = aujourdhui(), actuels = creneauxRappels();
+    if (!memo) return { jamais: true, ajouts: actuels, retraits: [] };
+    var avant = {};
+    memo.creneaux.forEach(function (c) { avant[c] = true; });
+    var la = {};
+    actuels.forEach(function (c) { la[c] = true; });
+    return {
+      ajouts: actuels.filter(function (c) { return !avant[c]; }),
+      retraits: memo.creneaux.filter(function (c) { return c.slice(0, 10) >= j && !la[c]; })
+    };
+  }
+  function rappelsARefaire() { var c = changementsRappels(); return c.ajouts.length + c.retraits.length > 0; }
+  function nomCreneau(c) { return dateCourte(c.slice(0, 10)) + ', publication à ' + heure(c.slice(11)); }
+
+  function htmlRappelsInstagram() {
+    var c = changementsRappels(), refaire = c.ajouts.length + c.retraits.length > 0;
+    var h = '<div class="bloc-calendrier' + (refaire ? ' a-refaire' : '') + '"><div class="etiquette">Rappels 15 minutes avant (calendrier « Instagram »)</div>';
+    if (!refaire) return h + '<p class="meta"><span class="surligne sl-prete">À jour</span> Un rappel sonne 15 minutes avant chaque post et chaque story.</p></div>';
+    if (c.jamais) h += '<p class="meta"><strong>À ajouter une première fois.</strong> Ton iPhone n\'accepte pas les alertes de l\'abonnement : les rappels arrivent donc à part, dans « Instagram », sous le nom « Rappel : publication à 20 h ».</p>';
+    else {
+      if (c.ajouts.length) h += '<p class="meta"><strong>' + c.ajouts.length + ' nouveau' + (c.ajouts.length > 1 ? 'x' : '') + ' rappel' + (c.ajouts.length > 1 ? 's' : '') + ' à ajouter.</strong></p>';
+      if (c.retraits.length) h += '<div class="meta">Rappels à supprimer toi-même dans « Instagram » (la publication a changé d\'heure ou a été retirée) :</div><ul>' + c.retraits.map(function (x) { return '<li>' + esc(nomCreneau(x)) + '</li>'; }).join('') + '</ul>';
+    }
+    var lien = CONFIG.messager + '?cle=' + encodeURIComponent(E.cle) + '&rappels=1&debut=' + aujourdhui() + '&fin=2099-12-31';
+    h += '<a class="bouton rouge" data-rappels href="' + esc(lien) + '" target="_blank" rel="noopener">Ajouter mes rappels</a>';
+    if (lireLocal('rappelsEnvoyes')) {
+      h += '<p class="meta" style="margin-top:12px">Une fois les rappels ajoutés dans « Instagram »' + (c.retraits.length ? ', et les anciens supprimés' : '') + ' :</p>' +
+        '<button type="button" class="bouton" data-rappels-fait' + (E.enCours.rappels ? ' disabled' : '') + '>C\'est fait, mes rappels sont à jour</button>';
+    }
+    return h + '</div>';
+  }
+
+  function rappelsFait() {
+    var creneaux = creneauxRappels();
+    try { creneaux = JSON.parse(lireLocal('rappelsEnvoyes')) || creneaux; } catch (e) { /* rien */ }
+    var ancien = E.planning.rappelsAjoutes;
+    E.planning.rappelsAjoutes = { le: aujourdhui() + 'T00:00:00+04:00', creneaux: creneaux };
+    E.enCours.rappels = true; afficher();
+    envoyer({ action: 'rappelsAjoutes', creneaux: creneaux })
+      .then(function () { ecrireLocal('rappelsEnvoyes', ''); })
+      .catch(function () { E.planning.rappelsAjoutes = ancien; alert("Le changement n'a pas pu être enregistré. Vérifie ta connexion et réessaie."); })
+      .then(function () { delete E.enCours.rappels; afficher(); });
+  }
+
   function htmlCalendrierAbonnement() {
     var j = aujourdhui();
     var memo = (E.planning.calendrierAjoute && E.planning.calendrierAjoute.moments) || [];
@@ -479,11 +531,11 @@
     h += '<p><a class="lien-dossier" href="' + esc(lienAbonnement()) + '">S\'abonner aussi sur un autre appareil (iPad…)</a></p>';
     if (anciens.length && !fait) {
       h += '<details class="preparation" open><summary>Nettoyage, une seule fois : ' + anciens.length + ' anciens événements à supprimer de « Instagram »</summary>' +
-        '<p class="meta">Ils viennent des anciens imports et feraient doublon avec « Instagram – planning ». Dans l\'app Calendrier, supprime-les seulement dans <strong>« Instagram »</strong>, pas dans « Instagram – planning ». Le titre peut être un ancien titre.</p><ul>' +
+        '<p class="meta">Ils viennent des anciens imports et feraient doublon avec « Instagram – planning ». Supprime-les après avoir ajouté tes rappels ci-dessus. Dans l\'app Calendrier, supprime-les seulement dans <strong>« Instagram »</strong>, pas dans « Instagram – planning ». Le titre peut être un ancien titre.</p><ul>' +
         anciens.map(function (m) { return '<li>' + esc(dateCourte(m.date)) + ', ' + esc(nomMoment(m)) + ' (« ' + esc(m.titre) + ' »)</li>'; }).join('') +
         '</ul><button type="button" class="bouton" data-nettoyage-fait>C\'est fait, j\'ai tout supprimé</button></details>';
     }
-    return h + '</div>';
+    return htmlRappelsInstagram() + h + '</div>';
   }
 
   function htmlCalendrier() {
@@ -873,6 +925,7 @@
     if (t.hasAttribute('data-decision')) { fermerDetail(); deciderEvenement(a('data-id'), a('data-decision')); return; }
     if (t.hasAttribute('data-supprimer')) { supprimer(a('data-supprimer'), a('data-id')); return; }
     if (t.hasAttribute('data-calendrier-fait')) { calendrierFait(); return; }
+    if (t.hasAttribute('data-rappels-fait')) { rappelsFait(); return; }
     if (t.hasAttribute('data-nettoyage-fait')) { ecrireLocal('nettoyageFait', '1'); afficher(); return; }
     if (t.hasAttribute('data-cote')) { fermerDetail(); mettreDeCote(a('data-cote')); return; }
     if (t.hasAttribute('data-vers') || t.hasAttribute('data-enregistrer-deplacement')) {
@@ -913,6 +966,7 @@
   });
 
   document.addEventListener('click', function (ev) {
+    if (ev.target.closest('[data-rappels]')) { ecrireLocal('rappelsEnvoyes', JSON.stringify(creneauxRappels())); setTimeout(afficher, 300); return; }
     if (!ev.target.closest('[data-ics]')) return;
     ecrireLocal('icsEnvoye', JSON.stringify(momentsCalendrier()));
     setTimeout(afficher, 300);
