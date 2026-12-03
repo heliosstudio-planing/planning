@@ -171,10 +171,14 @@
   // Celui retenu lors d'un déplacement, sinon celui du même jour (le plus ressemblant s'il y en a plusieurs)
   function dossierPour(pub) {
     if (pub.dossierId) {
-      var retenu = E.dossiers.filter(function (d) { return d.id === pub.dossierId; })[0];
-      if (retenu) return retenu;
+      for (var i = 0; i < E.dossiers.length; i++) {
+        if (E.dossiers[i].id === pub.dossierId) return sousDossierPour(E.dossiers[i], pub) || E.dossiers[i];
+        var sd0 = (E.dossiers[i].sous || []).filter(function (x) { return x.id === pub.dossierId; })[0];
+        if (sd0) return sd0;
+      }
     }
     var duJour = E.dossiers.filter(function (d) { return d.date === pub.date; });
+    for (var k = 0; k < duJour.length; k++) { var sd = sousDossierPour(duJour[k], pub); if (sd) return sd; }
     if (duJour.length <= 1) return duJour[0] || null;
     var type = pub.type === 'reel' ? 'reel' : pub.type === 'carrousel' ? 'carrousel' : 'story';
     var titre = motsDe(pub.titre);
@@ -183,6 +187,20 @@
       return (nom.indexOf(type) >= 0 ? 1 : 0) + 2 * titre.filter(function (m) { return m !== 'story' && nom.indexOf(m) >= 0; }).length;
     }
     return duJour.slice().sort(function (a, b) { return note(b) - note(a); })[0];
+  }
+
+  // Sous-dossier « N · HHhMM · Post/Story(ies) · Nom » : même heure, puis même type
+  function sousDossierPour(jour, pub) {
+    if (!pub.heure) return null;
+    var genre = pub.type === 'reel' || pub.type === 'carrousel' ? 'post' : 'story';
+    var memeHeure = (jour.sous || []).filter(function (x) { return x.heure === pub.heure; });
+    var memeType = memeHeure.filter(function (x) { return x.genre === genre; });
+    var choix = memeType.length ? memeType : (memeHeure.length === 1 ? memeHeure : []);
+    if (!choix.length) return null;
+    if (choix.length === 1) return choix[0];
+    var titre = motsDe(pub.titre);
+    function note(x) { var n = motsDe(x.nom); return titre.filter(function (m) { return n.indexOf(m) >= 0; }).length; }
+    return choix.slice().sort(function (a, b) { return note(b) - note(a); })[0];
   }
 
   function evenementsDu(jour) { return evenements().filter(function (e) { return e.date <= jour && jour <= (e.dateFin || e.date); }); }
@@ -621,7 +639,7 @@
     if (el.genre === 'pub') {
       var p = el.d;
       var dossier = dossierPour(p);
-      var lien = dossier ? '<a class="lien-dossier" href="' + esc(dossier.url) + '" target="_blank" rel="noopener">Ouvrir le dossier du jour</a>'
+      var lien = dossier ? '<a class="lien-dossier" href="' + esc(dossier.url) + '" target="_blank" rel="noopener">Ouvrir le dossier</a>'
         : (p.type === 'story_spontanee' ? '' : '<span class="sans-dossier">Pas encore de dossier</span>');
       return '<div class="ligne ' + famille(p.type) + '">' +
         '<div class="heure' + (p.heure ? '' : ' journee') + '">' + (p.heure ? esc(heure(p.heure)) : 'Dans la journée') + '</div>' +
@@ -829,7 +847,7 @@
         '<div class="grand-titre">' + esc(p.titre) + '</div>' +
         '<div class="meta">' + esc(majuscule(dateLongue(p.date))) + ', ' + (p.heure ? esc(heure(p.heure)) : 'dans la journée') + '</div>' +
         (p.note && !noteLongue(p) ? '<div class="meta">' + esc(p.note) + '</div>' : '') +
-        (dossier ? '<div style="margin-top:8px"><a class="lien-dossier" href="' + esc(dossier.url) + '" target="_blank" rel="noopener">Ouvrir le dossier du jour</a></div>' + htmlALire(dossier)
+        (dossier ? '<div style="margin-top:8px"><a class="lien-dossier" href="' + esc(dossier.url) + '" target="_blank" rel="noopener">Ouvrir le dossier</a></div>' + htmlALire(dossier)
           : (p.type === 'story_spontanee' ? '' : '<div class="sans-dossier" style="margin-top:8px">Pas encore de dossier dans « À publier »</div>')) +
         htmlNotePreparation(p, dossier) + htmlDeplacer('pub', p.id, p.date, p.heure) +
         '<div class="etiquette" style="margin-top:14px">Statut</div><div class="choix">' + STATUTS.map(function (s) {
