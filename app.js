@@ -668,56 +668,32 @@
   }
 
   /* ---------- Écran À commenter ---------- */
-  // Jours où il faut des commentaires : jours de post (réel, carrousel) et lundis de veille, 3 au minimum
-  var COMMENTAIRES_PAR_JOUR = 3;
-  function joursACommenter(debut, nbJours) {
-    var l = [];
-    for (var k = 0; k < nbJours; k++) {
-      var d = ajouter(debut, k);
-      var post = publications().some(function (p) { return p.date === d && (p.type === 'reel' || p.type === 'carrousel'); });
-      if (post || jourSemaine(d) === 1) l.push(d);
-    }
-    return l;
-  }
-
   function ecranCommentaires() {
     var j = aujourdhui(), debutMois = premier(j);
     var tous = commentaires().slice().sort(function (a, b) { return a.date.localeCompare(b.date); });
-    // Aujourd'hui et la suite : tous, faits compris (grisés), pour voir où on en est jour par jour
-    var aVenir = tous.filter(function (c) { return c.date >= j; });
+    // En haut : seulement ce qui reste à faire, aujourd'hui et ensuite
+    var aFaire = tous.filter(function (c) { return c.date >= j && !c.fait; });
     // Des derniers jours, pas encore faits : on peut encore les faire
     var enRetard = tous.filter(function (c) { return c.date < j && c.date >= ajouter(j, -7) && !c.fait; });
-    // Faits les jours passés de ce mois-ci : dans un volet fermé. Les mois d'avant ne s'affichent plus.
-    var faits = tous.filter(function (c) { return c.date < j && c.fait && c.date >= debutMois; }).reverse();
+    // En bas, dans un volet : ceux qui sont faits ce mois-ci, les plus récents d'abord. Les mois d'avant ne s'affichent plus.
+    var faits = tous.filter(function (c) { return c.fait && (c.faitLe || c.date) >= debutMois; })
+      .sort(function (a, b) { return ((b.faitLe || b.date) + b.date).localeCompare((a.faitLe || a.date) + a.date); });
 
-    var h = '<h2>À commenter</h2><p class="sous-titre">Les publications d\'autres comptes à commenter : ' + COMMENTAIRES_PAR_JOUR + ' au moins chaque jour de post et chaque lundi.</p>';
-
-    // Ce qui manque dans les 7 prochains jours
-    var manques = joursACommenter(j, 7).map(function (d) {
-      var n = tous.filter(function (c) { return c.date === d; }).length;
-      return { date: d, manque: Math.max(0, COMMENTAIRES_PAR_JOUR - n) };
-    }).filter(function (x) { return x.manque > 0; });
-    if (manques.length) {
-      h += '<div class="rappel"><div class="rappel-titre">Commentaires pas encore préparés</div><ul>' + manques.map(function (x) {
-        return '<li>' + esc(majuscule(dateLongue(x.date))) + (x.date === j ? ' (aujourd\'hui)' : '') + ' : il en manque ' + x.manque + '</li>';
-      }).join('') + '</ul><div class="meta">C\'est la conversation veille Instagram qui les prépare. Demande-lui les commentaires de ces jours-là.</div></div>';
-    }
-
-    if (!aVenir.length) h += '<div class="vide">Aucun commentaire prévu à partir d\'aujourd\'hui.</div>';
+    var h = '<h2>À commenter</h2><p class="sous-titre">Les publications d\'autres comptes à commenter.</p>';
+    if (!aFaire.length) h += '<div class="vide">Rien à commenter pour l\'instant.</div>';
     h += '<div class="cartes">';
     var jourCourant = null;
-    aVenir.forEach(function (c) {
+    aFaire.forEach(function (c) {
       if (c.date !== jourCourant) {
         jourCourant = c.date;
-        var duJour = aVenir.filter(function (x) { return x.date === c.date; });
-        var nbFaits = duJour.filter(function (x) { return x.fait; }).length;
-        h += '<h3>' + esc(majuscule(dateLongue(c.date))) + (c.date === j ? ' (aujourd\'hui)' : '') + ' <span class="compteur">' + nbFaits + ' sur ' + duJour.length + ' faits</span></h3>';
+        var reste = aFaire.filter(function (x) { return x.date === c.date; }).length;
+        h += '<h3>' + esc(majuscule(dateLongue(c.date))) + (c.date === j ? ' (aujourd\'hui)' : '') + ' <span class="compteur">' + reste + ' à faire</span></h3>';
       }
       h += htmlCommentaire(c);
     });
     if (enRetard.length) h += '<h3>Pas encore faits, des jours précédents</h3>' + enRetard.map(htmlCommentaire).join('');
     h += '</div>';
-    if (faits.length) h += '<details class="ecartes"><summary>Déjà faits ce mois-ci (' + faits.length + ')</summary><div class="cartes">' + faits.map(htmlCommentaire).join('') + '</div></details>';
+    if (faits.length) h += '<details class="ecartes"><summary>Faits ce mois-ci (' + faits.length + ')</summary><div class="cartes">' + faits.map(htmlCommentaire).join('') + '</div></details>';
     return h;
   }
 
