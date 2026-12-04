@@ -147,9 +147,11 @@
     var c = commentaires().filter(function (x) { return x.id === id; })[0];
     if (!c) return;
     var ancien = c.fait;
-    c.fait = fait; E.enCours[id] = true; afficher();
+    var ancienJour = c.faitLe;
+    c.fait = fait; if (fait) c.faitLe = aujourdhui(); else delete c.faitLe;
+    E.enCours[id] = true; afficher();
     envoyer({ action: 'commentaireFait', id: id, fait: fait })
-      .catch(function () { c.fait = ancien; alert("Le changement n'a pas pu être enregistré. Vérifie ta connexion et réessaie."); })
+      .catch(function () { c.fait = ancien; c.faitLe = ancienJour; alert("Le changement n'a pas pu être enregistré. Vérifie ta connexion et réessaie."); })
       .then(function () { delete E.enCours[id]; afficher(); });
   }
 
@@ -666,29 +668,67 @@
   }
 
   /* ---------- Écran À commenter ---------- */
+  // Jours où il faut des commentaires : jours de post (réel, carrousel) et lundis de veille, 3 au minimum
+  var COMMENTAIRES_PAR_JOUR = 3;
+  function joursACommenter(debut, nbJours) {
+    var l = [];
+    for (var k = 0; k < nbJours; k++) {
+      var d = ajouter(debut, k);
+      var post = publications().some(function (p) { return p.date === d && (p.type === 'reel' || p.type === 'carrousel'); });
+      if (post || jourSemaine(d) === 1) l.push(d);
+    }
+    return l;
+  }
+
   function ecranCommentaires() {
-    var j = aujourdhui();
+    var j = aujourdhui(), debutMois = premier(j);
     var tous = commentaires().slice().sort(function (a, b) { return a.date.localeCompare(b.date); });
-    var aVenir = tous.filter(function (c) { return c.date >= j && !c.fait; });
-    var faits = tous.filter(function (c) { return c.fait || c.date < j; });
-    var h = '<h2>À commenter</h2><p class="sous-titre">Les publications d\'autres comptes à commenter.</p>';
-    if (!aVenir.length) h += '<div class="vide">Aucun commentaire prévu pour l\'instant. La veille Instagram les ajoutera.</div>';
+    // Aujourd'hui et la suite : tous, faits compris (grisés), pour voir où on en est jour par jour
+    var aVenir = tous.filter(function (c) { return c.date >= j; });
+    // Des derniers jours, pas encore faits : on peut encore les faire
+    var enRetard = tous.filter(function (c) { return c.date < j && c.date >= ajouter(j, -7) && !c.fait; });
+    // Faits les jours passés de ce mois-ci : dans un volet fermé. Les mois d'avant ne s'affichent plus.
+    var faits = tous.filter(function (c) { return c.date < j && c.fait && c.date >= debutMois; }).reverse();
+
+    var h = '<h2>À commenter</h2><p class="sous-titre">Les publications d\'autres comptes à commenter : ' + COMMENTAIRES_PAR_JOUR + ' au moins chaque jour de post et chaque lundi.</p>';
+
+    // Ce qui manque dans les 7 prochains jours
+    var manques = joursACommenter(j, 7).map(function (d) {
+      var n = tous.filter(function (c) { return c.date === d; }).length;
+      return { date: d, manque: Math.max(0, COMMENTAIRES_PAR_JOUR - n) };
+    }).filter(function (x) { return x.manque > 0; });
+    if (manques.length) {
+      h += '<div class="rappel"><div class="rappel-titre">Commentaires pas encore préparés</div><ul>' + manques.map(function (x) {
+        return '<li>' + esc(majuscule(dateLongue(x.date))) + (x.date === j ? ' (aujourd\'hui)' : '') + ' : il en manque ' + x.manque + '</li>';
+      }).join('') + '</ul><div class="meta">C\'est la conversation veille Instagram qui les prépare. Demande-lui les commentaires de ces jours-là.</div></div>';
+    }
+
+    if (!aVenir.length) h += '<div class="vide">Aucun commentaire prévu à partir d\'aujourd\'hui.</div>';
     h += '<div class="cartes">';
     var jourCourant = null;
     aVenir.forEach(function (c) {
-      if (c.date !== jourCourant) { jourCourant = c.date; h += '<h3>' + esc(majuscule(dateLongue(c.date))) + '</h3>'; }
+      if (c.date !== jourCourant) {
+        jourCourant = c.date;
+        var duJour = aVenir.filter(function (x) { return x.date === c.date; });
+        var nbFaits = duJour.filter(function (x) { return x.fait; }).length;
+        h += '<h3>' + esc(majuscule(dateLongue(c.date))) + (c.date === j ? ' (aujourd\'hui)' : '') + ' <span class="compteur">' + nbFaits + ' sur ' + duJour.length + ' faits</span></h3>';
+      }
       h += htmlCommentaire(c);
     });
-    if (faits.length) h += '<h3>Déjà faits ou passés</h3>' + faits.slice(-15).reverse().map(htmlCommentaire).join('');
-    return h + '</div>';
+    if (enRetard.length) h += '<h3>Pas encore faits, des jours précédents</h3>' + enRetard.map(htmlCommentaire).join('');
+    h += '</div>';
+    if (faits.length) h += '<details class="ecartes"><summary>Déjà faits ce mois-ci (' + faits.length + ')</summary><div class="cartes">' + faits.map(htmlCommentaire).join('') + '</div></details>';
+    return h;
   }
 
   function htmlCommentaire(c) {
     var langue = c.langue === 'en' ? 'En anglais' : c.langue === 'fr' ? 'En français' : '';
     return '<div class="carte f-commentaire' + (c.fait ? ' fait' : '') + '">' +
       (lienSur(c.miniature) ? '<img class="miniature" src="' + esc(c.miniature) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : '') +
+      '<div class="etiquette">À commenter le ' + esc(dateLongue(c.date)) + '</div>' +
+      (c.fait ? '<div class="fait-le"><span class="surligne sl-prete">' + (c.faitLe ? 'Fait le ' + esc(dateLongue(c.faitLe)) : 'Fait') + '</span></div>' : '') +
       '<div class="compte">' + esc(c.compte) + '</div>' +
-      '<div class="meta">' + (c.datePublication ? 'Publiée le ' + esc(dateLongue(c.datePublication)) : '') + (langue ? (c.datePublication ? ' · ' : '') + langue : '') + '</div>' +
+      '<div class="meta">' + (c.datePublication ? 'Sa publication date du ' + esc(dateLongue(c.datePublication)) : '') + (langue ? (c.datePublication ? ' · ' : '') + 'Commentaire ' + (c.langue === 'en' ? 'en anglais' : 'en français') : '') + '</div>' +
       (lienSur(c.lien) ? '<div style="margin-top:4px"><a class="lien-dossier" href="' + esc(c.lien) + '" target="_blank" rel="noopener">Voir la publication</a></div>' : '') +
       '<div class="texte-a-copier">' + esc(c.texte) + '</div>' +
       (c.traduction ? '<div class="traduction">Traduction : ' + esc(c.traduction) + '</div>' : '') +

@@ -396,3 +396,10 @@ body.fige { overflow: hidden; }
 .bloc-calendrier ul { margin: 4px 0 10px; padding-left: 18px; font-size: 14px; }
 .bloc-calendrier .preparation { margin: 0 0 12px; }
 .carte .etiquette .icone { vertical-align: -3px; }
+
+/* Compteur de commentaires faits par jour */
+h3 .compteur { font-family: var(--texte); font-size: 13px; color: var(--marron-doux); margin-left: 6px; }
+
+/* Date à laquelle un commentaire a été fait */
+.fait-le { font-size: 14px; margin: 4px 0 2px; }
+.carte.fait .fait-le { opacity: 1; }
